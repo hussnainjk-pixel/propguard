@@ -29,8 +29,10 @@ export interface RiskMetrics {
   isDailyProfitLocked: boolean;
   canTrade: boolean;
   blockReasons: string[];
+  statusBanner: string;
   recommendedRiskDollars: number;
   safeQuarterLot: number;
+  [key: string]: unknown;
 }
 
 export interface LotSizeInput {
@@ -145,6 +147,10 @@ export function evaluateRiskGuard(config: PropAccountConfig): RiskMetrics {
     !newsLockoutActive &&
     trueUsableBuffer > 0;
 
+  const statusBanner = canTrade
+    ? `All Guardrails Clear — $${trueUsableBuffer.toFixed(2)} True Usable Buffer`
+    : `Trading Locked — ${blockReasons[0] ?? 'Risk limit active'}`;
+
   const houseMoneyMultiplier = inferredDailyPnl > 0 ? 1.15 : 1;
   const baseRisk = Math.min(trueUsableBuffer * 0.25, currentBalance * 0.01);
   const recommendedRiskDollars = canTrade
@@ -169,6 +175,7 @@ export function evaluateRiskGuard(config: PropAccountConfig): RiskMetrics {
     isDailyProfitLocked,
     canTrade,
     blockReasons,
+    statusBanner,
     recommendedRiskDollars,
     safeQuarterLot,
   };
