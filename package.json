@@ -1,0 +1,30 @@
+{
+  "name": "propguard",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "next": "13.5.1",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "@supabase/supabase-js": "^2.58.0",
+    "lucide-react": "^0.454.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "typescript": "5.2.2",
+    "@types/node": "20.11.24",
+    "@types/react": "18.2.55",
+    "@types/react-dom": "18.2.55",
+    "tailwindcss": "3.3.3",
+    "autoprefixer": "10.4.17",
+    "postcss": "8.4.35",
+    "eslint": "8.57.0",
+    "eslint-config-next": "13.5.1"
+  }
+}
