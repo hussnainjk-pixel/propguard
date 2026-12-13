@@ -1,173 +1,200 @@
-"use client";
+'use client';
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState } from 'react';
 import {
-  ShieldAlert,
-  ShieldCheck,
-  Calculator,
-  Flame,
-  Newspaper,
-  Trophy,
-  Database,
-} from "lucide-react";
-import {
+  calculateLotSize,
   DrawdownType,
   evaluateRiskGuard,
   InstrumentSymbol,
-} from "@/lib/riskGuard";
-import { getSupabaseClient } from "@/lib/supabaseClient";
+  PropAccountConfig,
+} from '@/lib/riskGuard';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabaseClient';
 
 export default function PropGuardHomePage() {
   const [startingBalance, setStartingBalance] = useState<number>(25000);
-  const [currentBalance, setCurrentBalance] = useState<number>(24750);
-  const [dailyStartBalance, setDailyStartBalance] = useState<number>(24950);
-  const [highWaterMark, setHighWaterMark] = useState<number>(25150);
+  const [currentBalance, setCurrentBalance] = useState<number>(25000);
+  const [dailyStartBalance, setDailyStartBalance] = useState<number>(25000);
+  const [highWaterMark, setHighWaterMark] = useState<number>(25000);
   const [dailyLossLimit, setDailyLossLimit] = useState<number>(1250);
   const [maxDrawdownLimit, setMaxDrawdownLimit] = useState<number>(2500);
-  const [drawdownType, setDrawdownType] = useState<DrawdownType>("static");
-  const [plannedRiskUsd, setPlannedRiskUsd] = useState<number>(150);
+  const [drawdownType, setDrawdownType] = useState<DrawdownType>('static');
   const [consecutiveLosses, setConsecutiveLosses] = useState<number>(0);
-  const [newsMode, setNewsMode] = useState<boolean>(false);
-  const [dailyProfitUsd, setDailyProfitUsd] = useState<number>(0);
-  const [dailyProfitTargetUsd, setDailyProfitTargetUsd] = useState<number>(600);
-  const [instrument, setInstrument] = useState<InstrumentSymbol>("XAUUSD");
-  const [stopLossPips, setStopLossPips] = useState<number>(30);
+  const [maxConsecutiveLossesBeforeTilt, setMaxConsecutiveLossesBeforeTilt] =
+    useState<number>(2);
+  const [dailyProfitLockTarget, setDailyProfitLockTarget] =
+    useState<number>(1500);
+  const [newsLockoutActive, setNewsLockoutActive] = useState<boolean>(false);
+  const [symbol, setSymbol] = useState<InstrumentSymbol>('XAUUSD');
+  const [riskPercent, setRiskPercent] = useState<number>(1);
+  const [stopLossPips, setStopLossPips] = useState<number>(20);
+  const [safeQuarterMode, setSafeQuarterMode] = useState<boolean>(false);
+  const [syncStatus, setSyncStatus] = useState<string>('Ready');
 
-  const supabaseConnected = Boolean(getSupabaseClient());
+  const dailyRealizedPnl = useMemo(
+    () => Number((currentBalance - dailyStartBalance).toFixed(2)),
+    [currentBalance, dailyStartBalance]
+  );
 
-  const guard = useMemo(
-    () =>
-      evaluateRiskGuard({
-        startingBalance,
-        currentBalance,
-        dailyStartBalance,
-        highWaterMark,
-        dailyLossLimit,
-        maxDrawdownLimit,
-        drawdownType,
-        plannedRiskUsd,
-        consecutiveLosses,
-        newsMode,
-        dailyProfitUsd,
-        dailyProfitTargetUsd,
-        instrument,
-        stopLossPips,
-      }),
-    [
+  const metrics = useMemo(() => {
+    const config: PropAccountConfig = {
+      accountSize: startingBalance,
       startingBalance,
       currentBalance,
+      equity: currentBalance,
       dailyStartBalance,
       highWaterMark,
+      peakEquity: highWaterMark,
       dailyLossLimit,
       maxDrawdownLimit,
       drawdownType,
-      plannedRiskUsd,
+      dailyRealizedPnl,
       consecutiveLosses,
-      newsMode,
-      dailyProfitUsd,
-      dailyProfitTargetUsd,
-      instrument,
+      maxConsecutiveLossesBeforeTilt,
+      dailyProfitLockTarget,
+      newsLockoutActive,
+    };
+
+    return evaluateRiskGuard(config);
+  }, [
+    startingBalance,
+    currentBalance,
+    dailyStartBalance,
+    highWaterMark,
+    dailyLossLimit,
+    maxDrawdownLimit,
+    drawdownType,
+    dailyRealizedPnl,
+    consecutiveLosses,
+    maxConsecutiveLossesBeforeTilt,
+    dailyProfitLockTarget,
+    newsLockoutActive,
+  ]);
+
+  const computedLotSize = useMemo(
+    () =>
+      calculateLotSize({
+        accountBalance: currentBalance,
+        riskPercent,
+        stopLossPipsOrPoints: stopLossPips,
+        symbol,
+        newsActive: newsLockoutActive,
+        safeQuarterMode,
+      }),
+    [
+      currentBalance,
+      riskPercent,
       stopLossPips,
+      symbol,
+      newsLockoutActive,
+      safeQuarterMode,
     ]
   );
 
+  const handleCheckSupabase = async () => {
+    const client = getSupabaseClient();
+    if (!client) {
+      setSyncStatus('Local mode (Supabase env keys not set)');
+      return;
+    }
+
+    setSyncStatus('Checking Supabase connection...');
+    const { error } = await client.auth.getSession();
+    setSyncStatus(
+      error
+        ? `Supabase check warning: ${error.message}`
+        : 'Supabase Env Connected'
+    );
+  };
+
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-      <header className="mb-8 flex flex-col gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs text-zinc-300">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            PropGuard • Vercel Ready
+    <main className="min-h-screen bg-zinc-950 text-zinc-100 p-6">
+      <div className="max-w-5xl mx-auto space-y-6">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">PropGuard</h1>
+            <p className="text-sm text-zinc-400">
+              Drawdown Buffer, Tilt-Shield &amp; Lot Size Guard
+            </p>
           </div>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-            Prop-Firm Risk & Drawdown Guard
-          </h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Real-time drawdown buffer, lot sizing, and session lockouts for XAU/USD & FX.
-          </p>
-        </div>
+          <div className="flex items-center gap-3">
+            <span className="rounded-full bg-zinc-900 border border-zinc-700 px-3 py-1 text-xs text-zinc-300">
+              {isSupabaseConfigured ? 'Supabase Env Connected' : 'Local Mode'}
+            </span>
+            <button
+              type="button"
+              onClick={handleCheckSupabase}
+              className="rounded-lg bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-xs font-medium"
+            >
+              Verify Connection
+            </button>
+          </div>
+        </header>
 
-        <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#0E1015] px-3.5 py-2 text-xs text-zinc-300">
-          <Database className="h-4 w-4 text-emerald-400" />
-          <span>{supabaseConnected ? "Supabase Env Connected" : "Local Demo Mode (No Env Keys Set)"}</span>
-        </div>
-      </header>
+        <p className="text-xs text-zinc-400">{syncStatus}</p>
 
-      <section
-        className={`mb-6 flex items-center justify-between rounded-2xl border px-4 py-3.5 text-sm ${
-          guard.canTrade
-            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
-            : "border-rose-500/30 bg-rose-500/10 text-rose-200"
-        }`}
-      >
-        <div className="flex items-center gap-2.5 font-medium">
-          {guard.canTrade ? (
-            <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-400" />
-          ) : (
-            <ShieldAlert className="h-5 w-5 shrink-0 text-rose-400" />
-          )}
-          <span>{guard.statusBanner}</span>
-        </div>
-        <span className="hidden font-mono text-xs uppercase tracking-wider sm:inline">
-          {guard.canTrade ? "STATUS: CLEAR" : "STATUS: LOCKED"}
-        </span>
-      </section>
+        <section className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-4">
+            <div className="text-xs text-zinc-400">True Usable Buffer</div>
+            <div className="text-2xl font-semibold mt-1">
+              ${metrics.trueUsableBuffer.toFixed(2)}
+            </div>
+            <div className="text-xs text-zinc-500 mt-1">
+              Daily ${metrics.dailyCushion.toFixed(2)} · Max $
+              {metrics.maxCushion.toFixed(2)}
+            </div>
+          </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-white/10 bg-[#0E1015] p-4">
-          <p className="text-xs text-zinc-400">Daily Buffer Left</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold text-white">
-            ${guard.dailyBufferRemaining.toFixed(2)}
-          </p>
-          <p className="mt-1 text-xs text-zinc-500">
-            Daily Limit: ${dailyLossLimit.toFixed(2)}
-          </p>
-        </div>
+          <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-4">
+            <div className="text-xs text-zinc-400">Trade Permission</div>
+            <div
+              className={`text-2xl font-semibold mt-1 ${
+                metrics.canTrade ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {metrics.canTrade ? 'ALLOWED' : 'LOCKED'}
+            </div>
+            <div className="text-xs text-zinc-500 mt-1">
+              {metrics.blockReasons.length > 0
+                ? metrics.blockReasons.join(', ')
+                : 'All guardrails clear'}
+            </div>
+          </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#0E1015] p-4">
-          <p className="text-xs text-zinc-400">Max Buffer Left ({drawdownType})</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold text-white">
-            ${guard.maxBufferRemaining.toFixed(2)}
-          </p>
-          <p className="mt-1 text-xs text-zinc-500">
-            Floor: ${guard.maxDrawdownFloor.toFixed(2)}
-          </p>
-        </div>
+          <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-4">
+            <div className="text-xs text-zinc-400">Recommended Risk</div>
+            <div className="text-2xl font-semibold mt-1">
+              ${metrics.recommendedRiskDollars.toFixed(2)}
+            </div>
+            <div className="text-xs text-zinc-500 mt-1">
+              Daily P&amp;L: {dailyRealizedPnl >= 0 ? '+' : ''}$
+              {dailyRealizedPnl.toFixed(2)}
+            </div>
+          </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#0E1015] p-4">
-          <p className="text-xs text-zinc-400">True Usable Buffer</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold text-emerald-400">
-            ${guard.trueUsableBuffer.toFixed(2)}
-          </p>
-          <p className="mt-1 text-xs text-zinc-500">Min of Daily & Max cushion</p>
-        </div>
+          <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-4">
+            <div className="text-xs text-zinc-400">Calculated Lot Size</div>
+            <div className="text-2xl font-semibold mt-1">
+              {computedLotSize.toFixed(2)} lots
+            </div>
+            <div className="text-xs text-zinc-500 mt-1">
+              Safe Quarter ref: {metrics.safeQuarterLot.toFixed(2)} lots
+            </div>
+          </div>
+        </section>
 
-        <div className="rounded-2xl border border-white/10 bg-[#0E1015] p-4">
-          <p className="text-xs text-zinc-400">Recommended Lot ({instrument})</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold text-sky-400">
-            {guard.recommendedLotSize.toFixed(2)} lots
-          </p>
-          <p className="mt-1 text-xs text-zinc-500">
-            25% Safe Lot: {guard.safe25PctLotSize.toFixed(2)} lots
-          </p>
-        </div>
-      </div>
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-6 rounded-xl bg-zinc-900 border border-zinc-800 p-5">
+          <div className="space-y-3">
+            <h2 className="text-sm font-semibold text-zinc-200">
+              Account &amp; Drawdown Limits
+            </h2>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-white/10 bg-[#0E1015] p-5">
-          <h2 className="flex items-center gap-2 text-base font-medium text-white">
-            <Calculator className="h-4 w-4 text-sky-400" />
-            Account & Drawdown Inputs
-          </h2>
-
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <label className="block text-xs text-zinc-400">
               Starting Balance ($)
               <input
                 type="number"
                 value={startingBalance}
                 onChange={(e) => setStartingBalance(Number(e.target.value) || 0)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
+                className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
               />
             </label>
 
@@ -176,8 +203,12 @@ export default function PropGuardHomePage() {
               <input
                 type="number"
                 value={currentBalance}
-                onChange={(e) => setCurrentBalance(Number(e.target.value) || 0)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
+                onChange={(e) => {
+                  const val = Number(e.target.value) || 0;
+                  setCurrentBalance(val);
+                  if (val > highWaterMark) setHighWaterMark(val);
+                }}
+                className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
               />
             </label>
 
@@ -186,151 +217,157 @@ export default function PropGuardHomePage() {
               <input
                 type="number"
                 value={dailyStartBalance}
-                onChange={(e) => setDailyStartBalance(Number(e.target.value) || 0)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
+                onChange={(e) =>
+                  setDailyStartBalance(Number(e.target.value) || 0)
+                }
+                className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
               />
             </label>
 
-            <label className="block text-xs text-zinc-400">
-              High Water Mark ($)
-              <input
-                type="number"
-                value={highWaterMark}
-                onChange={(e) => setHighWaterMark(Number(e.target.value) || 0)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
-              />
-            </label>
-
-            <label className="block text-xs text-zinc-400">
-              Daily Loss Limit ($)
-              <input
-                type="number"
-                value={dailyLossLimit}
-                onChange={(e) => setDailyLossLimit(Number(e.target.value) || 0)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
-              />
-            </label>
-
-            <label className="block text-xs text-zinc-400">
-              Max Drawdown Limit ($)
-              <input
-                type="number"
-                value={maxDrawdownLimit}
-                onChange={(e) => setMaxDrawdownLimit(Number(e.target.value) || 0)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
-              />
-            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-xs text-zinc-400">
+                Daily Loss Limit ($)
+                <input
+                  type="number"
+                  value={dailyLossLimit}
+                  onChange={(e) =>
+                    setDailyLossLimit(Number(e.target.value) || 0)
+                  }
+                  className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
+                />
+              </label>
+              <label className="block text-xs text-zinc-400">
+                Max Drawdown ($)
+                <input
+                  type="number"
+                  value={maxDrawdownLimit}
+                  onChange={(e) =>
+                    setMaxDrawdownLimit(Number(e.target.value) || 0)
+                  }
+                  className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
+                />
+              </label>
+            </div>
 
             <label className="block text-xs text-zinc-400">
               Drawdown Type
               <select
                 value={drawdownType}
-                onChange={(e) => setDrawdownType(e.target.value as DrawdownType)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 text-sm text-white outline-none focus:border-sky-400"
+                onChange={(e) =>
+                  setDrawdownType(e.target.value as DrawdownType)
+                }
+                className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
               >
                 <option value="static">Static</option>
                 <option value="trailing">Trailing</option>
               </select>
             </label>
-
-            <label className="block text-xs text-zinc-400">
-              Instrument
-              <select
-                value={instrument}
-                onChange={(e) => setInstrument(e.target.value as InstrumentSymbol)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 text-sm text-white outline-none focus:border-sky-400"
-              >
-                <option value="XAUUSD">XAU/USD (Gold)</option>
-                <option value="EURUSD">EUR/USD</option>
-                <option value="GBPUSD">GBP/USD</option>
-              </select>
-            </label>
           </div>
-        </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#0E1015] p-5">
-          <h2 className="flex items-center gap-2 text-base font-medium text-white">
-            <Flame className="h-4 w-4 text-amber-400" />
-            Trade Risk & Lockout Controls
-          </h2>
+          <div className="space-y-3">
+            <h2 className="text-sm font-semibold text-zinc-200">
+              Position Sizing &amp; Guardrails
+            </h2>
 
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <label className="block text-xs text-zinc-400">
-              Planned Trade Risk ($)
-              <input
-                type="number"
-                value={plannedRiskUsd}
-                onChange={(e) => setPlannedRiskUsd(Number(e.target.value) || 0)}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
-              />
-            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-xs text-zinc-400">
+                Symbol
+                <select
+                  value={symbol}
+                  onChange={(e) => setSymbol(e.target.value)}
+                  className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
+                >
+                  <option value="XAUUSD">XAUUSD (Gold)</option>
+                  <option value="EURUSD">EURUSD</option>
+                  <option value="GBPUSD">GBPUSD</option>
+                </select>
+              </label>
 
-            <label className="block text-xs text-zinc-400">
-              Stop Loss (Pips / Units)
-              <input
-                type="number"
-                value={stopLossPips}
-                onChange={(e) => setStopLossPips(Math.max(1, Number(e.target.value) || 1))}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
-              />
-            </label>
-
-            <label className="block text-xs text-zinc-400">
-              Consecutive Losses (Tilt ≥ 2)
-              <input
-                type="number"
-                min={0}
-                value={consecutiveLosses}
-                onChange={(e) => setConsecutiveLosses(Math.max(0, Number(e.target.value) || 0))}
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
-              />
-            </label>
-
-            <label className="block text-xs text-zinc-400">
-              Daily Profit ($) / Target ($)
-              <div className="mt-1.5 flex gap-2">
+              <label className="block text-xs text-zinc-400">
+                Risk (%)
                 <input
                   type="number"
-                  value={dailyProfitUsd}
-                  onChange={(e) => setDailyProfitUsd(Number(e.target.value) || 0)}
-                  placeholder="Profit"
-                  className="w-1/2 rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
+                  step="0.1"
+                  value={riskPercent}
+                  onChange={(e) => setRiskPercent(Number(e.target.value) || 0)}
+                  className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
                 />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-xs text-zinc-400">
+                Stop Loss (Pips/Pts)
                 <input
                   type="number"
-                  value={dailyProfitTargetUsd}
-                  onChange={(e) => setDailyProfitTargetUsd(Number(e.target.value) || 0)}
-                  placeholder="Target"
-                  className="w-1/2 rounded-xl border border-white/10 bg-[#13161E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-sky-400"
+                  value={stopLossPips}
+                  onChange={(e) => setStopLossPips(Number(e.target.value) || 0)}
+                  className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
                 />
-              </div>
-            </label>
-          </div>
+              </label>
 
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setNewsMode((prev) => !prev)}
-              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
-                newsMode
-                  ? "border-amber-400/50 bg-amber-400/15 text-amber-200"
-                  : "border-white/10 bg-[#13161E] text-zinc-300 hover:border-white/20"
-              }`}
-            >
-              <Newspaper className="h-4 w-4" />
-              News Lockout / Half-Risk: {newsMode ? "ON" : "OFF"}
-            </button>
+              <label className="block text-xs text-zinc-400">
+                Consecutive Losses
+                <input
+                  type="number"
+                  value={consecutiveLosses}
+                  onChange={(e) =>
+                    setConsecutiveLosses(Number(e.target.value) || 0)
+                  }
+                  className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
+                />
+              </label>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setDailyProfitUsd(dailyProfitTargetUsd)}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#13161E] px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/20"
-            >
-              <Trophy className="h-4 w-4 text-emerald-400" />
-              Simulate Hit Daily Target
-            </button>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-xs text-zinc-400">
+                Tilt Loss Limit
+                <input
+                  type="number"
+                  value={maxConsecutiveLossesBeforeTilt}
+                  onChange={(e) =>
+                    setMaxConsecutiveLossesBeforeTilt(
+                      Number(e.target.value) || 1
+                    )
+                  }
+                  className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
+                />
+              </label>
+
+              <label className="block text-xs text-zinc-400">
+                Daily Profit Lock ($)
+                <input
+                  type="number"
+                  value={dailyProfitLockTarget}
+                  onChange={(e) =>
+                    setDailyProfitLockTarget(Number(e.target.value) || 0)
+                  }
+                  className="mt-1 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-100"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-4 pt-2 text-xs text-zinc-300">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={newsLockoutActive}
+                  onChange={(e) => setNewsLockoutActive(e.target.checked)}
+                />
+                High-Impact News Lockout (50% Lot)
+              </label>
+
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={safeQuarterMode}
+                  onChange={(e) => setSafeQuarterMode(e.target.checked)}
+                />
+                Safe Quarter Lot (25%)
+              </label>
+            </div>
           </div>
-        </div>
+        </section>
       </div>
     </main>
   );
