@@ -7,7 +7,17 @@
 }
 
 body {
-  background-color: #07080a;
-  color: #f5f7fa;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  background:
+    radial-gradient(circle at 15% 15%, rgba(16, 185, 129, 0.08), transparent 40%),
+    radial-gradient(circle at 85% 10%, rgba(56, 189, 248, 0.08), transparent 40%),
+    #09090b;
+  color: #f4f4f5;
+}
+
+.glass-panel {
+  background: rgba(24, 24, 27, 0.62);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
