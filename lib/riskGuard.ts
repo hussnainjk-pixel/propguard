@@ -3,18 +3,22 @@ export type DrawdownType = 'static' | 'trailing';
 export type InstrumentSymbol = 'XAUUSD' | 'EURUSD' | 'GBPUSD' | string;
 
 export interface PropAccountConfig {
-  accountSize: number;
+  accountSize?: number;
+  startingBalance?: number;
   currentBalance: number;
-  equity: number;
-  dailyLossLimit: number; // Dollar amount or % converted to dollars
-  maxDrawdownLimit: number; // Dollar amount or % converted to dollars
-  drawdownType: DrawdownType;
+  equity?: number;
+  dailyStartBalance?: number;
+  highWaterMark?: number;
   peakEquity?: number;
-  dailyRealizedPnl: number;
-  consecutiveLosses: number;
-  maxConsecutiveLossesBeforeTilt: number; // e.g., 2
-  dailyProfitLockTarget?: number; // Optional dollar target to lock gains
+  dailyLossLimit: number;
+  maxDrawdownLimit: number;
+  drawdownType: DrawdownType;
+  dailyRealizedPnl?: number;
+  consecutiveLosses?: number;
+  maxConsecutiveLossesBeforeTilt?: number;
+  dailyProfitLockTarget?: number;
   newsLockoutActive?: boolean;
+  [key: string]: unknown;
 }
 
 export interface RiskMetrics {
@@ -31,20 +35,18 @@ export interface RiskMetrics {
 
 export interface LotSizeInput {
   accountBalance: number;
-  riskPercent: number; // e.g., 1 for 1%
+  riskPercent: number;
   stopLossPipsOrPoints: number;
   symbol: InstrumentSymbol;
   newsActive?: boolean;
-  safeQuarterMode?: boolean; // 25% of calculated lot size
+  safeQuarterMode?: boolean;
 }
 
 export function getPipOrPointValuePerLot(symbol: InstrumentSymbol): number {
   const normalized = symbol.toUpperCase().replace('/', '');
-  // Standard Gold (XAUUSD): 100 oz/lot -> $1.00 per $0.01 move (or $10 per $0.10 / 10 pips)
   if (normalized === 'XAUUSD' || normalized === 'GOLD') {
-    return 10; // $10 per 1.00 dollar/10-pip unit on 1.00 standard lot
+    return 10;
   }
-  // Standard 5-digit USD quote Forex pairs (EURUSD, GBPUSD): ~$10 per pip on 1.00 standard lot
   return 10;
 }
 
@@ -67,11 +69,11 @@ export function calculateLotSize(input: LotSizeInput): number {
   let lots = riskDollars / (stopLossPipsOrPoints * valuePerUnitPerLot);
 
   if (newsActive) {
-    lots *= 0.5; // Halve exposure during high-impact news
+    lots *= 0.5;
   }
 
   if (safeQuarterMode) {
-    lots *= 0.25; // 25% conservative buffer sizing
+    lots *= 0.25;
   }
 
   const rounded = Math.floor(lots * 100) / 100;
@@ -79,46 +81,53 @@ export function calculateLotSize(input: LotSizeInput): number {
 }
 
 export function evaluateRiskGuard(config: PropAccountConfig): RiskMetrics {
-  const {
-    accountSize,
+  const baseAccountSize =
+    config.accountSize ?? config.startingBalance ?? config.currentBalance ?? 0;
+  const currentBalance = config.currentBalance ?? baseAccountSize;
+  const effectiveEquity = Math.min(
     currentBalance,
-    equity,
-    dailyLossLimit,
-    maxDrawdownLimit,
-    drawdownType,
-    peakEquity,
-    dailyRealizedPnl,
-    consecutiveLosses,
-    maxConsecutiveLossesBeforeTilt = 2,
-    dailyProfitLockTarget,
-    newsLockoutActive = false,
-  } = config;
+    typeof config.equity === 'number' ? config.equity : currentBalance
+  );
 
-  const effectiveEquity = Math.min(currentBalance, equity);
+  const inferredDailyPnl =
+    typeof config.dailyRealizedPnl === 'number'
+      ? config.dailyRealizedPnl
+      : typeof config.dailyStartBalance === 'number'
+      ? currentBalance - config.dailyStartBalance
+      : 0;
 
-  // Remaining buffer before hitting daily loss limit
-  const dailyUsed = Math.max(0, -dailyRealizedPnl);
-  const dailyCushion = Math.max(0, dailyLossLimit - dailyUsed);
+  const dailyUsed = Math.max(0, -inferredDailyPnl);
+  const dailyCushion = Math.max(0, (config.dailyLossLimit ?? 0) - dailyUsed);
 
-  // Remaining buffer before hitting static or trailing max drawdown floor
+  const trailingPeakSource =
+    config.highWaterMark ?? config.peakEquity ?? currentBalance;
   const referencePeak =
-    drawdownType === 'trailing'
-      ? Math.max(accountSize, peakEquity ?? currentBalance)
-      : accountSize;
-  const drawdownFloor = referencePeak - maxDrawdownLimit;
+    config.drawdownType === 'trailing'
+      ? Math.max(baseAccountSize, trailingPeakSource)
+      : baseAccountSize;
+
+  const drawdownFloor = referencePeak - (config.maxDrawdownLimit ?? 0);
   const maxCushion = Math.max(0, effectiveEquity - drawdownFloor);
 
   const trueUsableBuffer = Math.max(0, Math.min(dailyCushion, maxCushion));
 
+  const consecutiveLosses = config.consecutiveLosses ?? 0;
+  const maxConsecutiveLossesBeforeTilt =
+    config.maxConsecutiveLossesBeforeTilt ?? 2;
+
   const isTiltLocked = consecutiveLosses >= maxConsecutiveLossesBeforeTilt;
   const isDailyProfitLocked =
-    typeof dailyProfitLockTarget === 'number' &&
-    dailyProfitLockTarget > 0 &&
-    dailyRealizedPnl >= dailyProfitLockTarget;
+    typeof config.dailyProfitLockTarget === 'number' &&
+    config.dailyProfitLockTarget > 0 &&
+    inferredDailyPnl >= config.dailyProfitLockTarget;
+
+  const newsLockoutActive = Boolean(config.newsLockoutActive);
 
   const blockReasons: string[] = [];
   if (isTiltLocked) {
-    blockReasons.push(`Tilt-Shield active (${consecutiveLosses} consecutive losses)`);
+    blockReasons.push(
+      `Tilt-Shield active (${consecutiveLosses} consecutive losses)`
+    );
   }
   if (isDailyProfitLocked) {
     blockReasons.push('Daily Profit Lock reached');
@@ -136,21 +145,20 @@ export function evaluateRiskGuard(config: PropAccountConfig): RiskMetrics {
     !newsLockoutActive &&
     trueUsableBuffer > 0;
 
-  // House Money Ladder: slightly scale risk after green days, cap inside remaining buffer
-  const houseMoneyMultiplier = dailyRealizedPnl > 0 ? 1.15 : 1;
+  const houseMoneyMultiplier = inferredDailyPnl > 0 ? 1.15 : 1;
   const baseRisk = Math.min(trueUsableBuffer * 0.25, currentBalance * 0.01);
   const recommendedRiskDollars = canTrade
     ? Math.max(0, Number((baseRisk * houseMoneyMultiplier).toFixed(2)))
     : 0;
 
   const safeQuarterLot = Number(
-    (calculateLotSize({
+    calculateLotSize({
       accountBalance: currentBalance,
       riskPercent: 1,
       stopLossPipsOrPoints: 20,
       symbol: 'XAUUSD',
       safeQuarterMode: true,
-    })).toFixed(2)
+    }).toFixed(2)
   );
 
   return {
