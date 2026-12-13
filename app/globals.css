@@ -4,20 +4,55 @@
 
 :root {
   color-scheme: dark;
+  --ease-liquid: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body {
   background:
-    radial-gradient(circle at 15% 15%, rgba(16, 185, 129, 0.08), transparent 40%),
-    radial-gradient(circle at 85% 10%, rgba(56, 189, 248, 0.08), transparent 40%),
+    radial-gradient(circle at 18% 12%, rgba(16, 185, 129, 0.12), transparent 42%),
+    radial-gradient(circle at 82% 8%, rgba(56, 189, 248, 0.11), transparent 42%),
     #09090b;
   color: #f4f4f5;
 }
 
 .glass-panel {
-  background: rgba(24, 24, 27, 0.62);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  background: rgba(24, 24, 27, 0.64);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transform-style: preserve-3d;
+  transition:
+    transform 420ms var(--ease-liquid),
+    border-color 280ms var(--ease-liquid),
+    box-shadow 420ms var(--ease-liquid),
+    background-color 280ms var(--ease-liquid);
+}
+
+.glass-panel-3d:hover {
+  transform: perspective(1000px) translateY(-3px) rotateX(1.5deg) rotateY(-1.5deg);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow:
+    0 22px 44px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.liquid-press {
+  transition: transform 240ms var(--ease-liquid), background-color 220ms var(--ease-liquid);
+}
+
+.liquid-press:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-panel,
+  .glass-panel-3d:hover,
+  .liquid-press,
+  .liquid-press:active {
+    transform: none !important;
+    transition: none !important;
+  }
 }
